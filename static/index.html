@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gluzo Beauty Chatbot</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #fce4ec 0%, #f3e5f5 100%);
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .chat-container {
+            width: 100%;
+            max-width: 500px;
+            height: 90vh;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .chat-header {
+            background: linear-gradient(135deg, #e91e63, #9c27b0);
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+        .chat-header h1 { font-size: 1.3rem; font-weight: 600; }
+        .chat-header p { font-size: 0.8rem; opacity: 0.9; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="chat-container">
+    <div class="chat-header">
+        <h1>✨ Gluzo Beauty Assistant</h1>
+        <p>Your personal skincare advisor</p>
+    </div>
+    <div class="chat-messages" id="messages"></div>
+    <div class="chat-input">
+        <input type="text" id="userInput" placeholder="Ask about skincare, products, routines..."
+               onkeypress="if(event.key==='Enter')sendMessage()">
+        <button onclick="sendMessage()">Send</button>
+    </div>
+</div>
+<style>
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .message {
+            max-width: 85%;
+            padding: 12px 16px;
+            border-radius: 16px;
+            font-size: 0.9rem;
+            line-height: 1.5;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .message.user {
+            align-self: flex-end;
+            background: linear-gradient(135deg, #e91e63, #9c27b0);
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+        .message.bot {
+            align-self: flex-start;
+            background: #f5f5f5;
+            color: #333;
+            border-bottom-left-radius: 4px;
+        }
+        .product-card {
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 12px;
+            padding: 12px;
+            margin-top: 8px;
+        }
+        .product-card .name { font-weight: 600; color: #9c27b0; }
+        .product-card .brand { font-size: 0.8rem; color: #666; }
+        .product-card .price { font-weight: 600; color: #e91e63; margin-top: 4px; }
+        .product-card .reason { font-size: 0.8rem; color: #555; margin-top: 4px; }
+        .chat-input {
+            display: flex;
+            padding: 16px;
+            border-top: 1px solid #eee;
+            gap: 8px;
+        }
+        .chat-input input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 25px;
+            outline: none;
+            font-size: 0.9rem;
+            transition: border-color 0.3s;
+        }
+        .chat-input input:focus { border-color: #e91e63; }
+        .chat-input button {
+            padding: 12px 24px;
+            background: linear-gradient(135deg, #e91e63, #9c27b0);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: transform 0.2s;
+        }
+        .chat-input button:hover { transform: scale(1.05); }
+        .chat-input button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .typing { opacity: 0.6; font-style: italic; }
+        .quick-options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 12px;
+            padding: 10px;
+        }
+        .option-btn {
+            padding: 10px 14px;
+            background: linear-gradient(135deg, #e91e63, #9c27b0);
+            color: white;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: all 0.2s;
+            flex: 0 1 auto;
+        }
+        .option-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(233, 30, 99, 0.3);
+        }
+        .option-btn:active { transform: scale(0.98); }
+    </style>
+<script>
+    let sessionId = null;
+    const messagesDiv = document.getElementById('messages');
+
+    // Welcome message with quick options
+    window.onload = () => {
+        addBotMessage("Hi there! 👋 I'm your Gluzo beauty assistant. I can help you find the perfect skincare products. Tell me about your skin type, concerns, or what you're looking for!");
+        showQuickOptions();
+    };
+
+    function showQuickOptions() {
+        const div = document.createElement('div');
+        div.className = 'quick-options';
+        const options = [
+            "Oily Skin",
+            "Dry Skin",
+            "Acne-Prone",
+            "Anti-Aging",
+            "Sensitive Skin",
+            "Combination Skin",
+            "Dark Spots",
+            "Show All Products"
+        ];
+        options.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.className = 'option-btn';
+            btn.textContent = opt;
+            btn.onclick = () => selectOption(opt);
+            div.appendChild(btn);
+        });
+        messagesDiv.appendChild(div);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    function selectOption(option) {
+        // Remove quick options
+        const optionsDiv = messagesDiv.querySelector('.quick-options');
+        if (optionsDiv) optionsDiv.remove();
+        
+        // Send the selected option
+        document.getElementById('userInput').value = option;
+        sendMessage();
+    }
+
+    function addBotMessage(text, products = []) {
+        const div = document.createElement('div');
+        div.className = 'message bot';
+        let html = text.replace(/\n/g, '<br>');
+        if (products && products.length > 0) {
+            html += '<div style="margin-top:10px">';
+            products.forEach(p => {
+                html += `<div class="product-card">
+                    <div class="name">${p.name}</div>
+                    <div class="brand">${p.brand}</div>
+                    <div class="price">₹${p.price}</div>
+                    <div class="reason">${p.reason || ''}</div>
+                </div>`;
+            });
+            html += '</div>';
+        }
+        div.innerHTML = html;
+        messagesDiv.appendChild(div);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    function addUserMessage(text) {
+        const div = document.createElement('div');
+        div.className = 'message user';
+        div.textContent = text;
+        messagesDiv.appendChild(div);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    async function sendMessage() {
+        const input = document.getElementById('userInput');
+        const message = input.value.trim();
+        if (!message) return;
+
+        addUserMessage(message);
+        input.value = '';
+        input.disabled = true;
+
+        // Show typing indicator
+        const typing = document.createElement('div');
+        typing.className = 'message bot typing';
+        typing.textContent = 'Thinking...';
+        messagesDiv.appendChild(typing);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+
+        try {
+            const res = await fetch('/api/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message, session_id: sessionId })
+            });
+            const data = await res.json();
+            messagesDiv.removeChild(typing);
+
+            if (data.success && data.data) {
+                sessionId = data.session_id;
+                addBotMessage(data.data.message, data.data.recommended_products);
+            } else {
+                addBotMessage("Sorry, something went wrong. Please try again!");
+            }
+        } catch (err) {
+            messagesDiv.removeChild(typing);
+            addBotMessage("Connection error. Please check if the server is running.");
+        }
+        input.disabled = false;
+        input.focus();
+    }
+    </script>
+</body>
+</html>
