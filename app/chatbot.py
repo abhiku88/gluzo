@@ -1,10 +1,6 @@
 import json
-from openai import OpenAI
-from app.config import OPENAI_API_KEY, LLM_MODEL
 from app.product_store import product_store
 from app.conversation import memory
-
-client = OpenAI(api_key=OPENAI_API_KEY)
 
 SYSTEM_PROMPT = """You are Gluzo's friendly beauty shopping assistant. You help customers find the perfect skincare and beauty products.
 
@@ -21,10 +17,9 @@ Your rules:
 - When recommending products, explain WHY each product suits their specific needs.
 - You can suggest routines (cleanser → toner → serum → moisturizer → sunscreen) when appropriate.
 - Keep responses concise but helpful. Don't overwhelm with too many products at once.
-- Format product recommendations clearly with name, price, and why it's suitable.
 
 Response format:
-Always respond with valid JSON in this exact structure:
+You MUST respond with ONLY valid JSON (no markdown, no code fences) in this exact structure:
 {
   "message": "Your conversational response to the customer",
   "recommended_products": [
@@ -63,50 +58,83 @@ def _build_product_context(query: str) -> str:
     return context
 
 
+def _get_mock_response(user_message: str, products: list) -> dict:
+    """Generate a mock response based on user intent."""
+    message_lower = user_message.lower()
+    
+    if any(word in message_lower for word in ["hello", "hi", "hey", "greetings"]):
+        intent = "greeting"
+    elif any(word in message_lower for word in ["dry", "oily", "skin"]):
+        intent = "product_query"
+    elif any(word in message_lower for word in ["acne", "pimple", "spots", "dark"]):
+        intent = "skin_concern"
+    elif any(word in message_lower for word in ["price", "budget", "cost"]):
+        intent = "budget_query"
+    elif any(word in message_lower for word in ["routine", "steps", "order"]):
+        intent = "routine_request"
+    elif any(word in message_lower for word in ["bye", "goodbye", "thanks"]):
+        intent = "farewell"
+    else:
+        intent = "general_question"
+    
+    if intent == "greeting":
+        message = "Hi there! 👋 Welcome to Gluzo Beauty! I'm your personal skincare advisor. Tell me about your skin type, concerns, or what you're looking for, and I'll help you find the perfect products!"
+        follow_up = "What's your skin type or main concern?"
+        recommended = []
+    elif intent == "product_query" and products:
+        message = f"Based on what you're looking for, I found {len(products)} great products! These are specifically formulated to address your needs."
+        follow_up = "Would you like to know more about any of these?"
+        recommended = products[:3]
+    elif intent == "skin_concern" and products:
+        message = f"I understand your concern! I've found {len(products)} targeted products that can help. These contain key ingredients proven to address this issue."
+        follow_up = "Would any of these work for you?"
+        recommended = products[:2]
+    elif intent == "budget_query":
+        message = "Great! What's your budget? We have options at all price points, from budget-friendly to premium. I can show you the best options within your range."
+        follow_up = "What price range works best for you?"
+        recommended = []
+    elif intent == "routine_request" and products:
+        message = "Perfect! Let me suggest a complete routine for you. Here's what I recommend:"
+        follow_up = "Would you like to add any of these to your routine?"
+        recommended = products[:4]
+    elif intent == "farewell":
+        message = "Thank you so much for visiting Gluzo! I hope you found what you were looking for. Come back anytime for skincare advice. Take care! 💕"
+        follow_up = None
+        recommended = []
+    else:
+        message = "That's a great question! Let me help you find the right products for your needs. Can you tell me more about your skin type or what specific concern you're trying to address?"
+        follow_up = "What are you looking for today?"
+        recommended = products[:2] if products else []
+    
+    return {
+        "message": message,
+        "recommended_products": recommended,
+        "follow_up_question": follow_up,
+        "intent": intent,
+    }
+
+
 def chat(session_id: str, user_message: str) -> dict:
-    """Process a user message and return chatbot response."""
-    # Store user message
+    """Process a user message and return chatbot response (mock version)."""
     memory.add_message(session_id, "user", user_message)
 
-    # Get relevant products
-    product_context = _build_product_context(user_message)
-
-    # Build messages for LLM
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    messages.append({"role": "system", "content": product_context})
-
-    # Add conversation history
-    history = memory.get_history(session_id)
-    # Include all but the last message (which we just added)
-    for msg in history[:-1]:
-        messages.append({"role": msg["role"], "content": msg["content"]})
-    messages.append({"role": "user", "content": user_message})
-
-    # Call LLM
     try:
-        response = client.chat.completions.create(
-            model=LLM_MODEL,
-            messages=messages,
-            temperature=0.7,
-            max_tokens=1000,
-            response_format={"type": "json_object"},
-        )
-        assistant_message = response.choices[0].message.content
-        parsed = json.loads(assistant_message)
-
-        # Validate recommended products exist in dataset
+        products = product_store.search(user_message, top_k=5)
+        parsed = _get_mock_response(user_message, products)
+        
         if parsed.get("recommended_products"):
             validated = []
             for prod in parsed["recommended_products"]:
-                db_product = product_store.get_product_by_id(prod.get("id"))
-                if db_product:
-                    prod["price"] = db_product["price"]
-                    prod["name"] = db_product["name"]
-                    prod["brand"] = db_product["brand"]
-                    validated.append(prod)
+                if isinstance(prod, dict) and "id" in prod:
+                    validated.append({
+                        "id": prod["id"],
+                        "name": prod.get("name"),
+                        "brand": prod.get("brand"),
+                        "price": prod.get("price"),
+                        "reason": prod.get("description", "Great choice for your skincare needs!")
+                    })
             parsed["recommended_products"] = validated
-
-        # Store assistant response
+        
         memory.add_message(session_id, "assistant", parsed.get("message", ""))
 
         return {
@@ -115,18 +143,6 @@ def chat(session_id: str, user_message: str) -> dict:
             "session_id": session_id,
         }
 
-    except json.JSONDecodeError:
-        memory.add_message(session_id, "assistant", assistant_message)
-        return {
-            "success": True,
-            "data": {
-                "message": assistant_message,
-                "recommended_products": [],
-                "follow_up_question": None,
-                "intent": "general_question",
-            },
-            "session_id": session_id,
-        }
     except Exception as e:
         return {
             "success": False,
